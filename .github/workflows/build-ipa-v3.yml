@@ -1,0 +1,38 @@
+name: Build IPA fast
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'ipa-parts/**'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode binary assets
+        run: |
+          find . -name '*.b64' -print0 | while IFS= read -r -d '' f; do
+            base64 -D -i "$f" -o "${f%.b64}"
+          done
+      - name: Build app (unsigned)
+        run: |
+          xcodebuild -project RollsRoyceSimulator.xcodeproj -scheme RollsRoyceSimulator -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Package and commit IPA parts
+        run: |
+          mkdir -p Payload ipa-parts
+          cp -R build/Build/Products/Release-iphoneos/RollsRoyceSimulator.app Payload/
+          zip -r RollsRoyceSimulator-unsigned.ipa Payload
+          rm -f ipa-parts/*
+          base64 -i RollsRoyceSimulator-unsigned.ipa | split -b 900k - ipa-parts/part-
+          ls -lh ipa-parts
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add ipa-parts
+          git commit -m "Add compiled IPA parts [skip ci]"
+          git push
